@@ -167,6 +167,16 @@ The `MarketFamily` interface (`list_open_markets`, `estimate_probability`, `sett
 - 0.9: `markets/` framework; WTI refactored into the first family.
 - 0.10-0.12: temperature (NYC, Miami) and crude-storage families; per-station cache fix.
 - 0.13: empty-response retry in `run_family_survey`.
+- 0.13.1: fixed a real bug in `TemperatureMarketFamily` -- its
+  `latitude`/`longitude` parameters silently defaulted to NYC's real
+  coordinates for *any* station (e.g. Miami) unless the caller passed
+  them explicitly, unlike `cache_path`, which already auto-derived per
+  station. A live run-165 survey hit this directly and found several real
+  days of NYC's own temperatures mislabeled as Miami's in
+  `data/miami_temp_daily.csv`. Added `default_coordinates_for_station`
+  (the coordinate analogue of the existing `default_cache_path_for_station`)
+  plus two regression tests, and re-fetched the real, correct Miami data
+  for the affected dates.
 
 ## How this was built
 

@@ -89,6 +89,62 @@ _STATION_CACHE_SLUGS = {
     "KXHIGHMIA": "miami",
 }
 
+#: Real, confirmed (latitude, longitude) per `KXHIGH<STATION>` series
+#: ticker -- the latitude/longitude analogue of `_STATION_CACHE_SLUGS`
+#: above. **Real, disclosed bug this closes (found 2026-12-08, run 165):**
+#: `TemperatureMarketFamily.__init__` auto-derives its `cache_path` from
+#: `series_ticker` via `default_cache_path_for_station` (the 2026-10-22
+#: fix), but its `latitude`/`longitude` parameters were still hardcoded to
+#: literal `NYC_LATITUDE`/`NYC_LONGITUDE` defaults in the signature --
+#: *not* derived from `series_ticker` at all. So any real caller that
+#: built `TemperatureMarketFamily(series_ticker="KXHIGHMIA")` without ALSO
+#: explicitly passing `latitude=MIAMI_LATITUDE, longitude=MIAMI_LONGITUDE`
+#: silently fetched NYC's real coordinates and wrote them into Miami's own
+#: cache file under Miami's name -- the exact same class of real bug the
+#: 2026-10-22 cache_path fix closed for the cache file itself, just not
+#: closed for coordinates. This went undetected because every existing
+#: test either passes an explicit `series=` fixture (bypassing the real
+#: fetch, and `latitude`/`longitude`, entirely) or explicitly passes
+#: `latitude=MIAMI_LATITUDE, longitude=MIAMI_LONGITUDE` itself (see
+#: `test_family_real_live_kxhighmia_end_to_end`) -- no test ever exercised
+#: the real "just pass series_ticker" path a live survey script naturally
+#: uses. A live run-165 survey hit it directly: `data/miami_temp_daily.csv`
+#: held several real days (2026-11-24 through 2026-12-06) of NYC's real
+#: temperatures mislabeled as Miami's (confirmed by comparing byte-for-byte
+#: against a real, independent live NYC fetch for the same dates), which
+#: had silently thrown off Miami's own real basis-trust measurement the
+#: moment its rolling window first touched one of those contaminated
+#: dates. `default_coordinates_for_station` below is the fix: resolve
+#: `latitude`/`longitude` from `series_ticker` the same way `cache_path`
+#: already is, and raise rather than silently default to NYC for any
+#: station not yet in this table.
+_STATION_COORDINATES: dict[str, tuple[float, float]] = {
+    "KXHIGHNY": (NYC_LATITUDE, NYC_LONGITUDE),
+    "KXHIGHMIA": (MIAMI_LATITUDE, MIAMI_LONGITUDE),
+}
+
+
+def default_coordinates_for_station(series_ticker: str) -> tuple[float, float]:
+    """The real default `(latitude, longitude)` for a given `KXHIGH<STATION>`
+    series ticker -- the coordinate analogue of
+    `default_cache_path_for_station`. Raises `TemperatureDataFetchError`
+    for any station ticker not yet in `_STATION_COORDINATES`, rather than
+    silently falling back to NYC's real coordinates (the real bug this
+    function exists to close -- see `_STATION_COORDINATES`'s own
+    docstring for the full account). A future third station must have its
+    own real confirmed coordinates added to that table before this
+    function -- and therefore `TemperatureMarketFamily`'s own
+    coordinate-autodetection -- will serve it.
+    """
+    if series_ticker not in _STATION_COORDINATES:
+        raise TemperatureDataFetchError(
+            f"no real confirmed (latitude, longitude) on file for {series_ticker!r} -- "
+            "pass latitude/longitude explicitly, or add this station's real confirmed "
+            "coordinates to _STATION_COORDINATES first (never silently defaulted to "
+            "NYC's)"
+        )
+    return _STATION_COORDINATES[series_ticker]
+
 
 def default_cache_path_for_station(series_ticker: str) -> Path:
     """The real default local cache path for a given `KXHIGH<STATION>`

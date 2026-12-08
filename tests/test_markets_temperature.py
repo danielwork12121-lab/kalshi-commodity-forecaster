@@ -393,6 +393,63 @@ def test_family_uses_its_own_default_cache_path_not_a_shared_one(monkeypatch, tm
     assert seen_cache_paths[1].name == "miami_temp_daily.csv"
 
 
+def test_default_coordinates_for_station_gives_each_station_its_own_real_coordinates():
+    """The real bug this run (165, 2026-12-08) found and fixed:
+    `TemperatureMarketFamily.__init__`'s `latitude`/`longitude` parameters
+    used to default to literal `NYC_LATITUDE`/`NYC_LONGITUDE` regardless
+    of `series_ticker` -- never derived from it the way `cache_path`
+    already was. `default_coordinates_for_station` is the fix (the
+    coordinate analogue of `default_cache_path_for_station`): it must give
+    each station its own distinct real coordinates, and must never
+    silently fall back to NYC's for a station it doesn't recognize."""
+    from commodity_forecast.temperature_data import (
+        MIAMI_LATITUDE,
+        MIAMI_LONGITUDE,
+        NYC_LATITUDE,
+        NYC_LONGITUDE,
+        TemperatureDataFetchError,
+        default_coordinates_for_station,
+    )
+
+    assert default_coordinates_for_station("KXHIGHNY") == (NYC_LATITUDE, NYC_LONGITUDE)
+    assert default_coordinates_for_station("KXHIGHMIA") == (MIAMI_LATITUDE, MIAMI_LONGITUDE)
+    with pytest.raises(TemperatureDataFetchError):
+        default_coordinates_for_station("KXHIGHCHI")
+
+
+def test_family_uses_its_own_default_coordinates_not_nycs(monkeypatch, tmp_path):
+    """Regression test for the real fix, mirroring
+    `test_family_uses_its_own_default_cache_path_not_a_shared_one` but for
+    coordinates: construct a `KXHIGHMIA` family passing ONLY
+    `series_ticker` (no explicit `latitude`/`longitude`, the exact real
+    call shape that triggered the real bug in run 165's own live survey
+    script) and confirm `fetch_nyc_temp_daily` -- the one real function
+    that actually calls the real Open-Meteo API -- is invoked with
+    Miami's own real coordinates, never NYC's."""
+    from commodity_forecast.temperature_data import MIAMI_LATITUDE, MIAMI_LONGITUDE, NYC_LATITUDE, NYC_LONGITUDE
+
+    seen_coords: list = []
+    real_fetch = temp_mod.fetch_nyc_temp_daily
+
+    def spy(*args, **kwargs):
+        seen_coords.append((kwargs.get("latitude"), kwargs.get("longitude")))
+        return real_fetch(*args, **kwargs)
+
+    monkeypatch.setattr(temp_mod, "fetch_nyc_temp_daily", spy)
+    monkeypatch.setattr(temp_mod, "fetch_real_settled_brackets", lambda *a, **k: [])
+
+    series = _frozen_climatology_series()
+    # The exact real call shape the bug needed: series_ticker alone, no
+    # explicit latitude/longitude override.
+    family = TemperatureMarketFamily(series_ticker="KXHIGHMIA", series=series, window_days=10)
+
+    assert len(seen_coords) == 1
+    assert seen_coords[0] == (MIAMI_LATITUDE, MIAMI_LONGITUDE)
+    assert seen_coords[0] != (NYC_LATITUDE, NYC_LONGITUDE)
+    assert family.latitude == MIAMI_LATITUDE
+    assert family.longitude == MIAMI_LONGITUDE
+
+
 def test_family_accepts_an_explicit_cache_path_override(monkeypatch, tmp_path):
     """An explicit `cache_path` (e.g. a test's own `tmp_path`) must still
     win over the per-station default -- the fix adds a default, not a

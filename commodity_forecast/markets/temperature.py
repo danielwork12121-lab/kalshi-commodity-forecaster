@@ -65,16 +65,21 @@ from commodity_forecast.kalshi_client import KalshiMarketQuote, fetch_markets
 from commodity_forecast.markets.base import MarketFamily, MarketNotScorable, ProbabilityEstimate
 from commodity_forecast.temperature_data import (
     EASTERN_TIMEZONE,
-    NYC_LATITUDE,
-    NYC_LONGITUDE,
     default_cache_path_for_station,
+    default_coordinates_for_station,
     fetch_nyc_temp_daily,
 )
 
 #: Re-exported here so a caller building a `TemperatureMarketFamily` for
-#: the second station doesn't need to separately import from
+#: either station doesn't need to separately import from
 #: `temperature_data` -- `MarketFamily` construction sites naturally
-#: import from this module already.
+#: import from this module already. No longer referenced directly inside
+#: this module as of the 2026-12-08 (run 165) coordinate-autodetection
+#: fix (`default_coordinates_for_station` now resolves per-station
+#: coordinates instead of this module hardcoding NYC's) -- kept as a
+#: re-export only, same discipline as `MIAMI_LATITUDE`/`MIAMI_LONGITUDE`
+#: below already had.
+from commodity_forecast.temperature_data import NYC_LATITUDE, NYC_LONGITUDE  # noqa: F401
 from commodity_forecast.temperature_data import MIAMI_LATITUDE, MIAMI_LONGITUDE  # noqa: F401
 
 _MONTHS = {
@@ -409,8 +414,8 @@ class TemperatureMarketFamily(MarketFamily):
     def __init__(
         self,
         series_ticker: str = "KXHIGHNY",
-        latitude: float = NYC_LATITUDE,
-        longitude: float = NYC_LONGITUDE,
+        latitude: float | None = None,
+        longitude: float | None = None,
         timezone: str = EASTERN_TIMEZONE,
         climatology_start_date: str = "2006-01-01",
         climatology_end_date: str | None = None,
@@ -420,6 +425,27 @@ class TemperatureMarketFamily(MarketFamily):
         max_basis_events: int = 40,
         cache_path: "Path | str | None" = None,
     ) -> None:
+        # **Real bug fixed 2026-12-08 (run 165):** `latitude`/`longitude`
+        # used to default to literal `NYC_LATITUDE`/`NYC_LONGITUDE` in the
+        # signature above -- never derived from `series_ticker` the way
+        # `cache_path` already was below. A caller building
+        # `TemperatureMarketFamily(series_ticker="KXHIGHMIA")` with no
+        # explicit coordinates silently got NYC's real coordinates written
+        # under Miami's own cache file name. See
+        # `temperature_data._STATION_COORDINATES`'s own docstring for the
+        # full account (including the real contaminated cache dates this
+        # caused and how they were found). Fix: resolve any `None`
+        # coordinate from `series_ticker` via `default_coordinates_for_station`,
+        # same pattern `cache_path` already used -- an explicit
+        # `latitude=`/`longitude=` (as every test that passes real,
+        # non-NYC coordinates already does) still wins outright.
+        if latitude is None or longitude is None:
+            default_lat, default_lon = default_coordinates_for_station(series_ticker)
+            if latitude is None:
+                latitude = default_lat
+            if longitude is None:
+                longitude = default_lon
+
         self.series_ticker = series_ticker
         self.latitude = latitude
         self.longitude = longitude
