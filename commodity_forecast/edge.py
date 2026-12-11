@@ -98,6 +98,25 @@ DEFAULT_PAPER_LOG_PATH = PAPER_BETS_DIR / "paper_bets.jsonl"
 # for real market matching, not a property of the forecaster itself.
 VALIDATED_FORECAST_HORIZONS_DAYS: tuple[int, ...] = (1, 2, 3, 5, 10, 15, 21)
 
+# Found 2026-12-11 (run 180): a real cross-ladder WTI edge spike (mean edge
+# jumping to roughly +0.50 across BOTH open ladders simultaneously, from
+# +0.2352/+0.3581 the previous run) was traced, not assumed -- by pulling
+# Kalshi's own raw quotes directly, confirming every strike's real yes_bid/
+# yes_ask (not a parsing artifact), and comparing against the real WTI
+# settlement this project itself recorded the same run ($81.91/bbl,
+# KXWTI-26DEC1014, the 18th). The live market was pricing strikes correctly
+# against that real, current ~$81-82 price; this project's own forecaster
+# was still centered on its last cached EIA spot observation ($84.21,
+# 2026-12-08) because `fetch_wti_daily(refresh=True)` genuinely has no
+# newer point yet -- a real, structural EIA publication lag, not a bug in
+# this project's own fetch code. `days_to_close_from_last_observation`
+# already widens the *horizon* for this staleness, which helps with
+# interval width but does not correct a real directional price move that
+# happened entirely inside the stale window -- so a large apparent edge
+# driven by this effect needs its own explicit, honest caveat rather than
+# being read as discovered alpha. See Known issue #114.
+STALE_SPOT_DATA_CAVEAT_THRESHOLD_DAYS = 2.0
+
 
 def pick_validated_horizon(days_to_close: float, horizons: tuple[int, ...] = VALIDATED_FORECAST_HORIZONS_DAYS):
     """The smallest validated horizon that is >= `days_to_close`, or `None`
@@ -238,6 +257,7 @@ def compute_edge(
     forecast_horizon_days: int | None = None,
     days_to_close: int | None = None,
     basis_note: str | None = None,
+    spot_data_age_days: float | None = None,
 ) -> EdgeEstimate:
     """Compute one real `EdgeEstimate` for one real market quote.
 
@@ -273,8 +293,28 @@ def compute_edge(
     `None` skips this specific check (it still defaults to the other two
     honest caveats) -- callers should pass real values whenever they're
     known rather than relying on that default.
+
+    `spot_data_age_days`: real calendar days between this family's own last
+    observed input-series date and the real moment this estimate is being
+    computed (`now`, not the market's `close_time` -- see
+    `days_to_close_from_last_observation` for that separate, close-time-
+    relative staleness check, which this complements rather than
+    replaces). Found necessary 2026-12-11 (run 180, Known issue #114): a
+    real price move that happens entirely inside this stale window is
+    invisible to `our_probability` no matter how much the *horizon* is
+    widened for it, and can produce a large apparent edge against a live
+    market that has already repriced -- that is a real risk of acting on
+    stale data, not demonstrated model skill. `None` skips this check.
     """
     caveats: list[str] = []
+    if spot_data_age_days is not None and spot_data_age_days > STALE_SPOT_DATA_CAVEAT_THRESHOLD_DAYS:
+        caveats.append(
+            f"stale spot data: this project's own last real observed input is "
+            f"{spot_data_age_days:.1f} real day(s) old as of this estimate's own computed_at_utc -- "
+            "a real price move since then would not be reflected in our_probability, and could by "
+            "itself produce a large but non-genuine apparent edge against a live market that has "
+            "already repriced (see Known issue #114)"
+        )
     if not settlement_benchmark_matches_forecast:
         caveats.append(
             "settlement-benchmark mismatch: this project's forecaster predicts the EIA Cushing "

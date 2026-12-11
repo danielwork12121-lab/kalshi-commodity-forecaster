@@ -23,6 +23,8 @@ only the module it lives in moved.
 
 from __future__ import annotations
 
+import datetime as _dt
+
 import numpy as np
 
 from commodity_forecast.benchmark import (
@@ -142,6 +144,11 @@ class WTIMarketFamily(MarketFamily):
             )[0]
         )
 
+        spot_data_age_days = (
+            _dt.datetime.now(_dt.timezone.utc)
+            - _dt.datetime.combine(self._last_observed_date.date(), _dt.time(0, 0), tzinfo=_dt.timezone.utc)
+        ).total_seconds() / 86400.0
+
         return ProbabilityEstimate(
             our_probability=our_probability,
             adjusted_strike=adjusted_strike,
@@ -150,4 +157,5 @@ class WTIMarketFamily(MarketFamily):
             days_to_close=days_to_close,
             reference_price=self._last_observed_price,
             basis_note=self._basis_note,
+            spot_data_age_days=spot_data_age_days,
         )

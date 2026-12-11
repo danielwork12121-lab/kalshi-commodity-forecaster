@@ -57,10 +57,17 @@ class _ToyFamily(MarketFamily):
 
     series_ticker = "TOY"
 
-    def __init__(self, quotes, unscorable_tickers=(), reference_price: float | None = 95.0):
+    def __init__(
+        self,
+        quotes,
+        unscorable_tickers=(),
+        reference_price: float | None = 95.0,
+        spot_data_age_days: float | None = None,
+    ):
         self._quotes = quotes
         self._unscorable = set(unscorable_tickers)
         self._reference_price = reference_price
+        self._spot_data_age_days = spot_data_age_days
 
     def list_open_markets(self):
         return self._quotes
@@ -75,6 +82,7 @@ class _ToyFamily(MarketFamily):
             forecast_horizon_days=3,
             days_to_close=2.0,
             reference_price=self._reference_price,
+            spot_data_age_days=self._spot_data_age_days,
         )
 
 
@@ -96,6 +104,23 @@ def test_run_family_survey_scores_every_real_market_the_family_can_handle():
 
     second = surveyed[1]
     assert second.strike_distance_usd == pytest.approx(120.0 - 95.0)
+
+
+def test_run_family_survey_threads_spot_data_age_into_the_stale_data_caveat():
+    # Found 2026-12-11 (run 180, Known issue #114): a family's own
+    # staleness signal must reach `compute_edge` through `run_family_survey`
+    # for the honest caveat to actually fire on a real survey, not just in
+    # a unit test of `compute_edge` alone.
+    quotes = [_quote("TOY-1", volume=50.0)]
+    surveyed, _ = run_family_survey(_ToyFamily(quotes, spot_data_age_days=5.0))
+    assert any("stale spot data" in c for c in surveyed[0].estimate.caveats)
+    assert surveyed[0].estimate.trustworthy is False
+
+
+def test_run_family_survey_no_stale_data_caveat_when_family_reports_none():
+    quotes = [_quote("TOY-1", volume=50.0)]
+    surveyed, _ = run_family_survey(_ToyFamily(quotes, spot_data_age_days=None))
+    assert not any("stale spot data" in c for c in surveyed[0].estimate.caveats)
 
 
 def test_run_family_survey_records_a_plain_english_skip_reason_never_raises():

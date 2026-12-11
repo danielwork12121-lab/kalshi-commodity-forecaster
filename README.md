@@ -177,6 +177,28 @@ The `MarketFamily` interface (`list_open_markets`, `estimate_probability`, `sett
   (the coordinate analogue of the existing `default_cache_path_for_station`)
   plus two regression tests, and re-fetched the real, correct Miami data
   for the affected dates.
+- 0.14.0: a real live survey (2026-12-11) showed both open WTI ladders'
+  mean trustworthy edge jump to roughly +0.50 in a single run, from
+  +0.24/+0.36 the run before. Traced via Kalshi's own raw quotes rather
+  than reported at face value: the live market had already repriced to a
+  real, lower WTI level (confirmed against this project's own just-
+  recorded $81.91/bbl settlement the same day) while the forecaster was
+  still centered on its last cached EIA spot observation, three real days
+  stale -- `fetch_wti_daily(refresh=True)` genuinely has no newer point
+  yet (a structural EIA publication lag, not a fetch bug). The existing
+  staleness-aware horizon selection (`days_to_close_from_last_observation`,
+  0.9-era) widens the predictive interval for this gap but cannot correct
+  a real directional move that happened entirely inside it. Added an
+  explicit `stale spot data` caveat to `edge.compute_edge`, wired through
+  `ProbabilityEstimate.spot_data_age_days` and `WTIMarketFamily`, so a
+  large apparent edge driven by input staleness is flagged, not read as
+  discovered alpha. **Deliberately not applied to `CrudeStorageMarketFamily`**:
+  that family's real-world quantity only exists weekly, so a multi-day gap
+  between "last observed" and "now" is its normal cadence (already handled
+  by its own target-week-based horizon selection), not a blind spot --
+  applying the same threshold there made every real snapshot tested
+  untrustworthy, which would over-caveat a correctly-handled design, not
+  add honesty. Five new regression tests.
 
 ## How this was built
 

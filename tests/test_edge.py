@@ -1,6 +1,7 @@
 import pytest
 
 from commodity_forecast.edge import (
+    STALE_SPOT_DATA_CAVEAT_THRESHOLD_DAYS,
     VALIDATED_FORECAST_HORIZONS_DAYS,
     EdgeEstimate,
     compute_edge,
@@ -68,6 +69,47 @@ def test_compute_edge_trustworthy_when_benchmark_matches_and_liquid():
     )
     assert est.trustworthy is True
     assert est.caveats == []
+
+
+def test_compute_edge_flags_stale_spot_data_beyond_threshold():
+    # Found 2026-12-11 (run 180, Known issue #114): a real cross-ladder WTI
+    # edge spike traced to the forecaster's input being several real days
+    # stale while the live market had already repriced on a real move that
+    # happened inside that stale window. This is the regression test for
+    # the resulting honest caveat.
+    q = _quote(volume=1000.0, open_interest=500.0)  # isolate the staleness caveat
+    est = compute_edge(
+        our_probability=0.60,
+        quote=q,
+        settlement_benchmark_matches_forecast=True,
+        spot_data_age_days=STALE_SPOT_DATA_CAVEAT_THRESHOLD_DAYS + 0.1,
+    )
+    assert est.trustworthy is False
+    assert any("stale spot data" in c for c in est.caveats)
+
+
+def test_compute_edge_does_not_flag_staleness_within_threshold():
+    q = _quote(volume=1000.0, open_interest=500.0)
+    est = compute_edge(
+        our_probability=0.60,
+        quote=q,
+        settlement_benchmark_matches_forecast=True,
+        spot_data_age_days=STALE_SPOT_DATA_CAVEAT_THRESHOLD_DAYS - 0.1,
+    )
+    assert est.trustworthy is True
+    assert not any("stale spot data" in c for c in est.caveats)
+
+
+def test_compute_edge_skips_staleness_check_when_age_is_none():
+    q = _quote(volume=1000.0, open_interest=500.0)
+    est = compute_edge(
+        our_probability=0.60,
+        quote=q,
+        settlement_benchmark_matches_forecast=True,
+        spot_data_age_days=None,
+    )
+    assert est.trustworthy is True
+    assert not any("stale spot data" in c for c in est.caveats)
 
 
 def test_compute_edge_flags_horizon_mismatch_when_close_is_farther_than_validated():

@@ -86,6 +86,17 @@ class ProbabilityEstimate:
     days_to_close: float | None
     reference_price: float | None = None
     basis_note: str | None = None
+    spot_data_age_days: float | None = None
+    """Real calendar days between this family's own last observed input-
+    series date and the real moment `estimate_probability` is called (not
+    the market's own `close_time`). `None` for a family with no such
+    "last observed input" concept. See `edge.compute_edge`'s own
+    `spot_data_age_days` parameter and Known issue #114 (run 180,
+    2026-12-11) for why this matters: a family whose point forecast is
+    anchored to a real but stale input can show a large apparent edge
+    against a live market that has already repriced on information newer
+    than that input, which is a real risk of acting on stale data, not
+    demonstrated model skill."""
 
 
 class MarketNotScorable(Exception):
@@ -223,6 +234,7 @@ def run_family_survey(
             forecast_horizon_days=pe.forecast_horizon_days,
             days_to_close=pe.days_to_close,
             basis_note=pe.basis_note,
+            spot_data_age_days=pe.spot_data_age_days,
         )
 
         if pe.adjusted_strike is not None and pe.reference_price is not None:

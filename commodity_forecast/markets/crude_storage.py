@@ -402,6 +402,24 @@ class CrudeStorageMarketFamily(MarketFamily):
             )[0]
         )
 
+        # NOTE (run 180, 2026-12-11): deliberately NOT setting
+        # `spot_data_age_days` here, unlike `WTIMarketFamily` -- considered
+        # and rejected, not just omitted. `edge.compute_edge`'s staleness
+        # caveat exists for a real, continuously-traded reference price
+        # (WTI spot) that can move in the real world while this project's
+        # own cached series hasn't caught up yet, making the gap between
+        # "last observed" and "now" a genuine blind spot. This family's own
+        # real-world quantity (EIA weekly crude storage) does not exist
+        # continuously -- the next real number simply doesn't occur until
+        # EIA publishes it, and `target_date`-based horizon selection above
+        # (see its own comment) already measures the forecast horizon from
+        # this family's real last-observed date for exactly this reason. A
+        # multi-day gap between "last observed" and "now" is this family's
+        # normal, structural weekly cadence, not an unseen real-world move
+        # -- applying the same threshold here produced a universally
+        # untrustworthy reading on every real snapshot tested this run,
+        # which would be over-caveating a real, already-correctly-handled
+        # design, not adding real honesty. See Known issue #114.
         return ProbabilityEstimate(
             our_probability=our_probability,
             adjusted_strike=adjusted_strike,
